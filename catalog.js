@@ -54,11 +54,13 @@ const places = [
     mapArea: [68, 10, 27, 23],
     games: [
       {
+        id: "nutritioncycle",
         title: "튼튼바퀴! 식품구성자전거",
         url: "https://gamemakercho.github.io/nutritioncycle/",
         description: "자전거를 움직여 여러 식품군의 음식을 골고루 모아요.",
       },
       {
+        id: "lunch-service",
         title: "급식실 타이쿤",
         url: "https://gamemakercho.github.io/lucnhtime/",
         description: "밥·국·반찬을 눌러 화면에 나온 주문대로 식판을 채워요.",

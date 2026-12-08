@@ -7,11 +7,11 @@
   <meta name="description" content="캐릭터를 골라 마을을 걸어 다니며 도서관, 급식실, 학교의 게임을 찾아보세요.">
   <title>게임 마을 · 게임 아카이브</title>
   <link rel="icon" href="assets/icon.png" type="image/png">
-  <link rel="stylesheet" href="style.css?v=5">
-  <script src="catalog.js?v=2" defer></script>
+  <link rel="stylesheet" href="style.css?v=6">
+  <script src="catalog.js?v=3" defer></script>
   <script src="world.js?v=4" defer></script>
-  <script src="cafeteria.js?v=5" defer></script>
-  <script src="app.js?v=5" defer></script>
+  <script src="cafeteria.js?v=6" defer></script>
+  <script src="app.js?v=6" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -38,7 +38,6 @@
       <div class="map" id="map">
         <div class="map-layer" id="terrain-layer">
           <img class="terrain" id="terrain" src="assets/village-map.webp" alt="" width="1024" height="1024" fetchpriority="high">
-          <span class="office-opening" id="office-opening" aria-hidden="true" hidden></span>
         </div>
         <canvas id="scene" width="400" height="400" aria-hidden="true"></canvas>
         <div class="map-layer" id="label-layer">
@@ -54,6 +53,10 @@
           <button type="button" data-move="down" aria-label="아래로 이동" aria-keyshortcuts="ArrowDown S"><span></span></button>
         </div>
         <div class="guide">
+          <a class="action-button" id="cafeteria-action" aria-keyshortcuts="E" hidden>
+            <strong>행동</strong>
+            <span id="action-game"></span>
+          </a>
           <p id="travel-status" role="status">길을 터치하거나 방향키로 이동해요.</p>
           <p id="area-hint">건물을 누르면 문 앞까지 걸어가요.</p>
         </div>
@@ -75,7 +78,6 @@
     </header>
     <div class="floor-plan-art">
       <img id="floor-plan-image" alt="왼쪽의 조리공간과 직원실, 가운데 배식대, 오른쪽의 세 줄 식탁과 퇴식구가 보이는 급식실 지도" width="1800" height="600">
-      <span class="office-opening" aria-hidden="true"></span>
     </div>
     <nav class="floor-shortcuts" id="floor-shortcuts" aria-label="급식실 길 찾기"></nav>
   </dialog>

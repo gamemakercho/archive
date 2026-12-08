@@ -23,9 +23,10 @@ const terrain = document.querySelector("#terrain");
 const terrainLayer = document.querySelector("#terrain-layer");
 const labelLayer = document.querySelector("#label-layer");
 const interiorLabels = document.querySelector("#interior-labels");
-const officeOpening = document.querySelector("#office-opening");
 const interiorTools = document.querySelector("#interior-tools");
 const interiorGames = document.querySelector("#interior-games");
+const actionLink = document.querySelector("#cafeteria-action");
+const actionGame = document.querySelector("#action-game");
 const areaHint = document.querySelector("#area-hint");
 const floorPlan = document.querySelector("#floor-plan");
 const floorPlanImage = document.querySelector("#floor-plan-image");
@@ -51,6 +52,10 @@ const placesByHash = new Map(places.flatMap(place =>
   [place.id, ...(place.aliases || [])].map(hash => [hash, place])
 ));
 const cafeteriaPlace = placesByHash.get("cafeteria");
+const cafeteriaActions = cafeteria.labels.filter(spot => spot.action).map(spot => ({
+  ...spot,
+  game: cafeteriaPlace.games.find(game => game.id === spot.action.gameId),
+})).filter(spot => spot.game);
 const doors = new Map(places.map(place => [tileIndex(place.door), place]));
 const villageExit = { title: "마을" };
 const placeButtons = new Map();
@@ -68,6 +73,7 @@ let pendingDirections = [];
 let destination = null;
 let animation = 0;
 let currentRoom = null;
+let activeAction = null;
 
 function readCharacter() {
   try {
@@ -112,6 +118,7 @@ function showChooser() {
   if (!chooser.open) {
     stopMovement();
     chooser.showModal();
+    refreshAction();
   }
 }
 
@@ -194,6 +201,7 @@ function paint(progress = step ? Math.min(1, (performance.now() - step.started) 
   const x = from.x + (to.x - from.x) * progress;
   const y = from.y + (to.y - from.y) * progress;
   trackCharacter(x, y);
+  refreshAction();
   const scaleX = view.scale * scene.width / view.width;
   const scaleY = view.scale * scene.height / view.height;
   context.setTransform(1, 0, 0, 1, 0, 0);
@@ -223,6 +231,29 @@ function canMove() {
   return character && !room.open && !chooser.open && !floorPlan.open;
 }
 
+function inTileArea(tile, [x, y, width, height]) {
+  return tile.x >= x && tile.x < x + width && tile.y >= y && tile.y < y + height;
+}
+
+function availableAction() {
+  if (layout !== cafeteriaWorld || step || !canMove()) return null;
+  return cafeteriaActions.find(spot =>
+    spot.facing === facing && inTileArea(position, spot.action.approach)
+  ) || null;
+}
+
+function refreshAction() {
+  const nextAction = availableAction();
+  if (nextAction === activeAction) return;
+  activeAction = nextAction;
+  actionLink.hidden = !activeAction;
+  if (activeAction) {
+    actionGame.textContent = activeAction.action.label;
+    actionLink.href = activeAction.game.url;
+    actionLink.setAttribute("aria-label", "행동, " + activeAction.game.title + " 플레이");
+  }
+}
+
 function prepareStep(started) {
   const held = Array.from(heldDirections.values()).at(-1);
   const direction = held || pendingDirections.shift();
@@ -237,8 +268,8 @@ function prepareStep(started) {
 function startStep() {
   if (step || !canMove()) return;
   prepareStep(performance.now());
+  paint(0);
   if (step) animation = requestAnimationFrame(advanceStep);
-  else paint();
 }
 
 function advanceStep(now) {
@@ -250,7 +281,10 @@ function advanceStep(now) {
     step = null;
     const atDestination = destination && sameTile(position, destination.tile);
     const place = doorAt(position);
-    if (atDestination) clearDestination();
+    if (atDestination) {
+      facing = destination.place?.facing || facing;
+      clearDestination();
+    }
     if (place && (!destination || atDestination)) {
       enterPlace(place);
       return;
@@ -283,6 +317,7 @@ function walkTo(tile, place) {
   if (place === cafeteriaPlace && !floorPlanImage.hasAttribute("src")) floorPlanImage.src = cafeteria.image;
   if (!step && route.length === 0) {
     clearDestination();
+    facing = place?.facing || facing;
     paint();
     const door = doorAt(tile);
     if (door) enterPlace(door);
@@ -291,8 +326,8 @@ function walkTo(tile, place) {
   destination = { tile, place };
   pendingDirections = route;
   refreshDestination();
-  paint();
-  startStep();
+  if (step) paint();
+  else startStep();
 }
 
 function holdDirection(token, direction) {
@@ -338,11 +373,10 @@ function showArea(nextLayout) {
   terrain.src = inside ? cafeteria.image : "assets/village-map.webp";
   placeNav.hidden = inside;
   interiorLabels.hidden = !inside;
-  officeOpening.hidden = !inside;
   interiorTools.hidden = !inside;
   total.hidden = inside;
   mapTitle.textContent = inside ? "급식실" : "게임 마을";
-  areaHint.textContent = inside ? "출입문을 지나면 마을로 돌아가요." : "건물을 누르면 문 앞까지 걸어가요.";
+  areaHint.textContent = inside ? "포스터나 배식대를 터치하면 앞으로 걸어가요." : "건물을 누르면 문 앞까지 걸어가요.";
   resizeScene();
   mapTitle.focus({ preventScroll: true });
 }
@@ -376,6 +410,7 @@ function syncLocation() {
     else if (roomToFocus) roomToFocus.focus({ preventScroll: true });
     else paint();
   }
+  refreshAction();
 }
 
 function leaveRoom() {
@@ -429,12 +464,14 @@ total.textContent = "전체 " + gameCount(places.reduce((sum, place) => sum + pl
 total.hidden = false;
 interiorGames.textContent = "급식 " + gameCount(cafeteriaPlace.games.length);
 for (const spot of cafeteria.labels) {
-  const label = document.createElement("span");
-  label.className = "interior-label";
-  label.textContent = spot.title;
-  label.style.left = spot.x + "%";
-  label.style.top = spot.y + "%";
-  interiorLabels.append(label);
+  if (spot.x !== undefined) {
+    const label = document.createElement("span");
+    label.className = "interior-label";
+    label.textContent = spot.title;
+    label.style.left = spot.x + "%";
+    label.style.top = spot.y + "%";
+    interiorLabels.append(label);
+  }
   if (spot.tile) {
     const shortcut = document.createElement("button");
     shortcut.type = "button";
@@ -455,7 +492,14 @@ scene.addEventListener("click", event => {
     x: Math.floor((view.x + (event.clientX - bounds.left) / view.scale) / layout.tileSize),
     y: Math.floor((view.y + (event.clientY - bounds.top) / view.scale) / layout.tileSize),
   };
-  if (isWalkable(tile, layout)) walkTo(tile, doorAt(tile));
+  const target = layout === cafeteriaWorld &&
+    cafeteriaActions.find(spot => inTileArea(tile, spot.action.target));
+  if (target) walkTo(target.tile, target);
+  else if (isWalkable(tile, layout)) walkTo(tile, doorAt(tile));
+});
+
+actionLink.addEventListener("click", event => {
+  if (!availableAction()) event.preventDefault();
 });
 
 for (const button of document.querySelectorAll("[data-move]")) {
@@ -476,8 +520,15 @@ for (const button of document.querySelectorAll("[data-move]")) {
 }
 
 window.addEventListener("keydown", event => {
-  const direction = directionKeys[event.key] || directionKeys[event.key.toLowerCase()];
-  if (!direction || !canMove() || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (!canMove() || event.altKey || event.ctrlKey || event.metaKey) return;
+  const key = event.key.toLowerCase();
+  if (key === "e" && availableAction()) {
+    event.preventDefault();
+    if (!event.repeat) actionLink.click();
+    return;
+  }
+  const direction = directionKeys[event.key] || directionKeys[key];
+  if (!direction) return;
   event.preventDefault();
   if (!event.repeat) holdDirection(event.code, direction);
 });
@@ -492,7 +543,10 @@ document.querySelector("#show-floor-plan").addEventListener("click", () => {
   stopMovement();
   if (!floorPlanImage.hasAttribute("src")) floorPlanImage.src = cafeteria.image;
   floorPlan.showModal();
+  refreshAction();
 });
+floorPlan.addEventListener("close", refreshAction);
+chooser.addEventListener("close", refreshAction);
 cancelCharacter.addEventListener("click", () => chooser.close());
 chooser.addEventListener("cancel", event => {
   if (!character) event.preventDefault();
