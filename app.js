@@ -159,42 +159,43 @@ function canMove() {
   return character && !room.open && !chooser.open;
 }
 
-function startStep() {
-  if (step || !canMove()) return;
+function prepareStep(started) {
   const held = Array.from(heldDirections.values()).at(-1);
   const direction = held || pendingDirections.shift();
   if (!direction) return;
   facing = direction;
   const next = adjacentTile(position, direction);
-  if (!isWalkable(next)) {
-    paint();
-    return;
-  }
+  if (!isWalkable(next)) return;
   stride += 1;
-  step = { to: next, started: performance.now() };
-  animation = requestAnimationFrame(advanceStep);
+  step = { to: next, started };
+}
+
+function startStep() {
+  if (step || !canMove()) return;
+  prepareStep(performance.now());
+  if (step) animation = requestAnimationFrame(advanceStep);
+  else paint();
 }
 
 function advanceStep(now) {
   animation = 0;
-  const progress = Math.min(1, (now - step.started) / stepDuration);
-  if (progress < 1) {
-    paint(progress);
-    animation = requestAnimationFrame(advanceStep);
-    return;
+  // Carry elapsed time into the next tile when frames arrive late.
+  while (step && now >= step.started + stepDuration) {
+    const nextStart = step.started + stepDuration;
+    position = step.to;
+    step = null;
+    const atDestination = destination && sameTile(position, destination.tile);
+    const place = doors.get(tileIndex(position));
+    if (atDestination) clearDestination();
+    if (place && (!destination || atDestination)) {
+      enterPlace(place);
+      return;
+    }
+    prepareStep(nextStart);
   }
 
-  position = step.to;
-  step = null;
-  const atDestination = destination && sameTile(position, destination.tile);
-  const place = doors.get(tileIndex(position));
-  if (atDestination) clearDestination();
-  paint();
-  if (place && (!destination || atDestination)) {
-    enterPlace(place);
-  } else {
-    startStep();
-  }
+  paint(step ? Math.max(0, (now - step.started) / stepDuration) : 0);
+  if (step) animation = requestAnimationFrame(advanceStep);
 }
 
 function enterPlace(place) {
