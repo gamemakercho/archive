@@ -101,7 +101,6 @@ a { text-decoration: none; }
   background-repeat: no-repeat;
   background-size: calc(var(--size) * 3) calc(var(--size) * 4);
   background-position: calc(var(--size) * -1) 0;
-  image-rendering: pixelated;
 }
 
 .character-button .portrait { --size: 32px; }
@@ -132,7 +131,7 @@ a { text-decoration: none; }
 }
 
 .terrain { object-fit: contain; user-select: none; }
-#scene { image-rendering: pixelated; touch-action: manipulation; }
+#scene { touch-action: manipulation; }
 #places { pointer-events: none; }
 
 [data-theme="library"] {

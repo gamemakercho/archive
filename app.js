@@ -1,9 +1,10 @@
 const characters = [
-  { id: "frog", title: "요리사 개구리", sheet: "assets/frog-walk.png" },
-  { id: "yam", title: "고구마 친구", sheet: "assets/yam-walk.png" },
+  { id: "frog", title: "밈청이", sheet: "assets/frog-walk.png?v=3" },
+  { id: "yam", title: "까누", sheet: "assets/yam-walk.png?v=3" },
 ];
 const storageKey = "game-village.character";
-const frameSize = 32;
+const frameSize = 128;
+const spriteSize = 40;
 const stepDuration = 115;
 const walkFrames = [0, 1, 2, 1];
 const directionKeys = {
@@ -14,10 +15,9 @@ const directionKeys = {
 };
 
 const scene = document.querySelector("#scene");
-scene.width = world.columns * world.tileSize;
-scene.height = world.rows * world.tileSize;
+const sceneWidth = world.columns * world.tileSize;
+const sceneHeight = world.rows * world.tileSize;
 const context = scene.getContext("2d");
-context.imageSmoothingEnabled = false;
 
 const placeNav = document.querySelector("#places");
 const total = document.querySelector("#total");
@@ -129,8 +129,22 @@ function pixelCenter(tile) {
   return { x: (tile.x + 0.5) * world.tileSize, y: (tile.y + 0.5) * world.tileSize };
 }
 
+function resizeScene() {
+  const bounds = scene.getBoundingClientRect();
+  const density = window.devicePixelRatio || 1;
+  const width = Math.max(1, Math.round(bounds.width * density));
+  const height = Math.max(1, Math.round(bounds.height * density));
+  if (scene.width !== width) scene.width = width;
+  if (scene.height !== height) scene.height = height;
+
+  context.setTransform(width / sceneWidth, 0, 0, height / sceneHeight, 0, 0);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  paint();
+}
+
 function paint(progress = step ? Math.min(1, (performance.now() - step.started) / stepDuration) : 0) {
-  context.clearRect(0, 0, scene.width, scene.height);
+  context.clearRect(0, 0, sceneWidth, sceneHeight);
   if (destination) {
     const mark = pixelCenter(destination.tile);
     context.fillStyle = "#ffffcf";
@@ -145,14 +159,14 @@ function paint(progress = step ? Math.min(1, (performance.now() - step.started) 
   if (!sprite?.complete || !sprite.naturalWidth) return;
   const from = pixelCenter(position);
   const to = step ? pixelCenter(step.to) : from;
-  const x = Math.round(from.x + (to.x - from.x) * progress);
-  const y = Math.round(from.y + (to.y - from.y) * progress);
+  const x = from.x + (to.x - from.x) * progress;
+  const y = from.y + (to.y - from.y) * progress;
   const column = step && progress < 0.88 ? walkFrames[stride % walkFrames.length] : 1;
   context.fillStyle = "#24392648";
   context.fillRect(x - 8, y - 1, 16, 4);
   context.fillRect(x - 5, y - 2, 10, 6);
   context.drawImage(sprite, column * frameSize, directions[facing].spriteRow * frameSize,
-    frameSize, frameSize, x - frameSize / 2, y - frameSize + 3, frameSize, frameSize);
+    frameSize, frameSize, x - spriteSize / 2, y - spriteSize + 3, spriteSize, spriteSize);
 }
 
 function canMove() {
@@ -380,4 +394,8 @@ room.addEventListener("cancel", event => {
   leaveRoom();
 });
 window.addEventListener("hashchange", syncLocation);
+window.addEventListener("resize", resizeScene);
+const sceneSizeObserver = new ResizeObserver(resizeScene);
+sceneSizeObserver.observe(scene);
+resizeScene();
 syncLocation();
