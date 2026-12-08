@@ -1,10 +1,11 @@
-// 공간을 추가하려면 고유한 id로 항목을 만들고 games에 공개 게임 주소를 넣으세요.
+// games에는 공개 게임 주소를, door에는 지도에서 문 앞에 해당하는 칸을 넣습니다.
 const places = [
   {
     id: "library",
     title: "도서관",
     theme: "library",
-    image: "assets/library.webp",
+    door: { x: 4, y: 8 },
+    mapArea: [5, 10, 28, 23],
     games: [
       {
         title: "고양이가 된 사서",
@@ -49,7 +50,8 @@ const places = [
     id: "cafeteria",
     title: "급식실",
     theme: "cafeteria",
-    image: "assets/cafeteria.webp",
+    door: { x: 20, y: 8 },
+    mapArea: [68, 10, 27, 23],
     games: [
       {
         title: "튼튼바퀴! 식품구성자전거",
@@ -74,10 +76,12 @@ const places = [
     ],
   },
   {
-    id: "other",
-    title: "기타",
-    theme: "other",
-    image: "assets/other.webp",
+    id: "school",
+    aliases: ["other"],
+    title: "학교",
+    theme: "school",
+    door: { x: 12, y: 8 },
+    mapArea: [34, 6, 32, 27],
     games: [
       {
         title: "사라진 비법 요리책",
@@ -87,10 +91,19 @@ const places = [
     ],
   },
   {
+    id: "warehouse",
+    title: "창고",
+    theme: "warehouse",
+    door: { x: 4, y: 18 },
+    mapArea: [3, 50, 30, 22],
+    games: [],
+  },
+  {
     id: "construction",
     title: "공사 중",
     theme: "construction",
-    image: "assets/construction.webp",
+    door: { x: 20, y: 18 },
+    mapArea: [67, 50, 30, 23],
     underConstruction: true,
     games: [],
   },

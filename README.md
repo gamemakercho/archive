@@ -1,15 +1,21 @@
 # 게임 마을
 
-`index.html`을 열면 마을 지도가 표시됩니다. 장소 주소는 `#library`, `#cafeteria`, `#other`, `#construction`을 붙여 바로 열 수 있습니다.
+캐릭터를 골라 탑뷰 마을을 돌아다니는 모바일 게임 아카이브입니다. 화면 방향키나 키보드의 방향키·WASD로 이동할 수 있습니다. 길을 누르면 해당 지점으로, 건물을 누르면 그 문 앞으로 걸어갑니다. 문에 닿으면 해당 건물의 게임 목록이 열립니다.
 
-## 게임 추가
+## 게임과 건물
 
-1. `catalog.js`에서 해당 공간을 찾습니다.
-2. `games`에 `title`, `url`, `description`을 넣습니다. 엽서처럼 플레이에 필요한 준비물이 있으면 `note`도 추가합니다.
-3. `url`에는 브라우저에서 바로 열 수 있는 공개 게임 주소를 넣습니다. 마을과 각 공간의 게임 개수는 자동으로 갱신됩니다.
+- [마을 열기](https://gamemakercho.github.io/archive/)
+- 게임을 추가하려면 `catalog.js`의 해당 건물 `games`에 `title`, `url`, `description`을 적습니다. 준비물은 선택 항목인 `note`에 넣습니다.
+- 주소 뒤에 `#library`, `#cafeteria`, `#school`, `#warehouse`, `#construction`을 붙이면 건물의 목록을 바로 열 수 있습니다. 기존 `#other` 주소는 학교 목록으로 연결됩니다.
+- 지도는 가로세로 25칸으로 구성됩니다. 건물의 `door`는 문 앞 칸의 좌표이고, `mapArea`는 지도를 기준으로 한 [왼쪽, 위쪽, 너비, 높이]의 백분율입니다. 걸을 수 있는 구간은 `world.js`의 `paths`에 적습니다.
 
-## 공간 추가
+## 캐릭터 스프라이트
 
-`catalog.js`의 `places` 배열에 항목을 하나 추가합니다. `id`는 다른 공간과 겹치지 않는 영문 이름으로 정합니다. `title`은 건물 이름이고 `games`에는 그곳에서 열 게임을 넣습니다.
+두 PNG 모두 배경이 투명하며 전체 크기는 96×128px입니다. 한 칸은 32×32px입니다.
 
-`theme`에 `library`, `cafeteria`, `other`, `construction` 중 하나를 지정할 수 있습니다. 새 건물 그림은 가로세로 3:2 비율로 `assets`에 넣고 `image`에 파일 경로를 적습니다. `image`를 생략하면 기타 건물 그림을 사용합니다. 공사 중 건물을 새 공간으로 열 때는 해당 항목에서 `underConstruction`을 제거합니다.
+| 파일 | 캐릭터 |
+| --- | --- |
+| [assets/frog-walk.png](assets/frog-walk.png) | 요리사 개구리 |
+| [assets/yam-walk.png](assets/yam-walk.png) | 고구마 친구 |
+
+위에서부터 아래·왼쪽·오른쪽·위 방향입니다. 각 줄에는 걷기 첫 자세, 기본 자세, 걷기 두 번째 자세가 들어 있습니다.

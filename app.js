@@ -1,47 +1,233 @@
-const archiveTitle = "게임 마을 · 게임 아카이브";
-const placeById = new Map(places.map((place) => [place.id, place]));
-const placeLinks = new Map();
-const map = document.querySelector("#map");
-const mapTitle = document.querySelector("#map-title");
-const placeGrid = document.querySelector("#places");
-const placeTemplate = document.querySelector("#place-template");
+const characters = [
+  { id: "frog", title: "요리사 개구리", sheet: "assets/frog-walk.png" },
+  { id: "yam", title: "고구마 친구", sheet: "assets/yam-walk.png" },
+];
+const storageKey = "game-village.character";
+const frameSize = 32;
+const stepDuration = 115;
+const walkFrames = [0, 1, 2, 1];
+const directionKeys = {
+  ArrowUp: "up", w: "up",
+  ArrowLeft: "left", a: "left",
+  ArrowRight: "right", d: "right",
+  ArrowDown: "down", s: "down",
+};
+
+const scene = document.querySelector("#scene");
+scene.width = world.columns * world.tileSize;
+scene.height = world.rows * world.tileSize;
+const context = scene.getContext("2d");
+context.imageSmoothingEnabled = false;
+
+const placeNav = document.querySelector("#places");
+const total = document.querySelector("#total");
+const chooser = document.querySelector("#chooser");
+const characterOptions = document.querySelector("#character-options");
+const changeCharacter = document.querySelector("#change-character");
+const cancelCharacter = document.querySelector("#cancel-character");
+const currentPortrait = document.querySelector("#current-portrait");
 const room = document.querySelector("#room");
 const roomTitle = document.querySelector("#room-title");
 const roomCount = document.querySelector("#room-count");
-const roomImage = document.querySelector("#room-image");
 const gameList = document.querySelector("#game-list");
 const gameTemplate = document.querySelector("#game-template");
 const emptyMessage = document.querySelector("#empty");
-const total = document.querySelector("#total");
+const travelStatus = document.querySelector("#travel-status");
+const travelHint = travelStatus.textContent;
 
-let currentPlace;
+const placesByHash = new Map(places.flatMap(place =>
+  [place.id, ...(place.aliases || [])].map(hash => [hash, place])
+));
+const doors = new Map(places.map(place => [tileIndex(place.door), place]));
+const placeButtons = new Map();
+const spriteImages = new Map();
+const heldDirections = new Map();
+let character = readCharacter();
+let position = { ...world.spawn };
+let facing = "down";
+let stride = -1;
+let step = null;
+let pendingDirections = [];
+let destination = null;
+let animation = 0;
+let currentRoom = null;
+
+function readCharacter() {
+  try {
+    const id = localStorage.getItem(storageKey);
+    return characters.find(option => option.id === id) || null;
+  } catch {
+    return null;
+  }
+}
+
+function setPortrait(element, option) {
+  element.style.setProperty("--sheet", "url(" + option.sheet + ")");
+  element.dataset.character = option.id;
+}
+
+function updateCharacterButton() {
+  changeCharacter.hidden = !character;
+  if (character) {
+    setPortrait(currentPortrait, character);
+    changeCharacter.setAttribute("aria-label", "캐릭터 바꾸기, 현재 " + character.title);
+  }
+}
+
+function chooseCharacter(option) {
+  character = option;
+  try {
+    localStorage.setItem(storageKey, option.id);
+  } catch {
+    // The current choice also works when browser storage is blocked.
+  }
+  updateCharacterButton();
+  chooser.close();
+  changeCharacter.focus({ preventScroll: true });
+  paint();
+}
+
+function showChooser() {
+  cancelCharacter.hidden = !character;
+  for (const button of characterOptions.children) {
+    button.setAttribute("aria-pressed", String(button.dataset.character === character?.id));
+  }
+  if (!chooser.open) {
+    stopMovement();
+    chooser.showModal();
+  }
+}
 
 function gameCount(count) {
   return "게임 " + count + "개";
 }
 
-function placeStatus(place) {
-  return place.underConstruction ? "새 공간 준비 중" : gameCount(place.games.length);
+function refreshDestination() {
+  for (const [place, button] of placeButtons) {
+    button.classList.toggle("is-destination", destination?.place === place);
+  }
+  travelStatus.textContent = destination?.place ? destination.place.title + " 문으로 이동 중" : travelHint;
 }
 
-function placeImage(place) {
-  return place.image || "assets/other.webp";
+function clearDestination() {
+  if (!destination) return;
+  pendingDirections = [];
+  destination = null;
+  refreshDestination();
 }
 
-for (const place of places) {
-  const link = placeTemplate.content.firstElementChild.cloneNode(true);
-  link.href = "#" + place.id;
-  link.dataset.theme = place.theme || "other";
-  link.querySelector(".place-image").src = placeImage(place);
-  link.querySelector(".place-name").textContent = place.title;
-  link.querySelector(".place-note").textContent = placeStatus(place);
-  placeLinks.set(place.id, link);
-  placeGrid.append(link);
+function stopMovement() {
+  if (animation) cancelAnimationFrame(animation);
+  animation = 0;
+  step = null;
+  heldDirections.clear();
+  clearDestination();
+  paint();
 }
 
-const totalGames = places.reduce((sum, place) => sum + place.games.length, 0);
-total.textContent = "전체 " + gameCount(totalGames);
-total.hidden = false;
+function pixelCenter(tile) {
+  return { x: (tile.x + 0.5) * world.tileSize, y: (tile.y + 0.5) * world.tileSize };
+}
+
+function paint(progress = step ? Math.min(1, (performance.now() - step.started) / stepDuration) : 0) {
+  context.clearRect(0, 0, scene.width, scene.height);
+  if (destination) {
+    const mark = pixelCenter(destination.tile);
+    context.fillStyle = "#ffffcf";
+    context.fillRect(mark.x - 6, mark.y - 6, 12, 12);
+    context.fillStyle = "#547647";
+    context.fillRect(mark.x - 4, mark.y - 4, 8, 8);
+    context.fillStyle = "#ffffcf";
+    context.fillRect(mark.x - 2, mark.y - 2, 4, 4);
+  }
+
+  const sprite = character && spriteImages.get(character.id);
+  if (!sprite?.complete || !sprite.naturalWidth) return;
+  const from = pixelCenter(position);
+  const to = step ? pixelCenter(step.to) : from;
+  const x = Math.round(from.x + (to.x - from.x) * progress);
+  const y = Math.round(from.y + (to.y - from.y) * progress);
+  const column = step && progress < 0.88 ? walkFrames[stride % walkFrames.length] : 1;
+  context.fillStyle = "#24392648";
+  context.fillRect(x - 8, y - 1, 16, 4);
+  context.fillRect(x - 5, y - 2, 10, 6);
+  context.drawImage(sprite, column * frameSize, directions[facing].spriteRow * frameSize,
+    frameSize, frameSize, x - frameSize / 2, y - frameSize + 3, frameSize, frameSize);
+}
+
+function canMove() {
+  return character && !room.open && !chooser.open;
+}
+
+function startStep() {
+  if (step || !canMove()) return;
+  const held = Array.from(heldDirections.values()).at(-1);
+  const direction = held || pendingDirections.shift();
+  if (!direction) return;
+  facing = direction;
+  const next = adjacentTile(position, direction);
+  if (!isWalkable(next)) {
+    paint();
+    return;
+  }
+  stride += 1;
+  step = { to: next, started: performance.now() };
+  animation = requestAnimationFrame(advanceStep);
+}
+
+function advanceStep(now) {
+  animation = 0;
+  const progress = Math.min(1, (now - step.started) / stepDuration);
+  if (progress < 1) {
+    paint(progress);
+    animation = requestAnimationFrame(advanceStep);
+    return;
+  }
+
+  position = step.to;
+  step = null;
+  const atDestination = destination && sameTile(position, destination.tile);
+  const place = doors.get(tileIndex(position));
+  if (atDestination) clearDestination();
+  paint();
+  if (place && (!destination || atDestination)) {
+    enterPlace(place);
+  } else {
+    startStep();
+  }
+}
+
+function enterPlace(place) {
+  stopMovement();
+  facing = "up";
+  paint();
+  window.location.hash = place.id;
+}
+
+function walkTo(tile, place) {
+  if (!canMove()) return;
+  const route = findPath(step?.to || position, tile);
+  if (!route) return;
+  heldDirections.clear();
+  if (!step && route.length === 0) {
+    clearDestination();
+    paint();
+    if (place) enterPlace(place);
+    return;
+  }
+  destination = { tile, place };
+  pendingDirections = route;
+  refreshDestination();
+  paint();
+  startStep();
+}
+
+function holdDirection(token, direction) {
+  if (!canMove()) return;
+  clearDestination();
+  heldDirections.set(token, direction);
+  startStep();
+}
 
 function createGameItem(game, index) {
   const item = gameTemplate.content.firstElementChild.cloneNode(true);
@@ -66,36 +252,131 @@ function createGameItem(game, index) {
   return item;
 }
 
-function renderLocation(moveFocus = false) {
-  const previousPlace = currentPlace;
-  currentPlace = placeById.get(window.location.hash.slice(1));
-  map.hidden = Boolean(currentPlace);
-  room.hidden = !currentPlace;
-
-  if (currentPlace) {
-    const place = currentPlace;
+function syncLocation() {
+  const place = placesByHash.get(window.location.hash.slice(1));
+  if (place) {
+    stopMovement();
+    if (chooser.open) chooser.close();
+    currentRoom = place;
     document.title = place.title + " · 게임 마을";
-    room.dataset.theme = place.theme || "other";
+    room.dataset.theme = place.theme;
     roomTitle.textContent = place.title;
-    roomCount.textContent = place.underConstruction
-      ? "다음 게임 공간을 준비하고 있어요."
-      : gameCount(place.games.length);
-    roomImage.src = placeImage(place);
+    roomCount.textContent = place.underConstruction ? "다음 공간 준비 중" : gameCount(place.games.length);
     gameList.replaceChildren(...place.games.map(createGameItem));
     gameList.hidden = place.games.length === 0;
     emptyMessage.hidden = place.underConstruction || place.games.length > 0;
+    if (!room.open) room.showModal();
+    room.querySelector(".room-content").scrollTop = 0;
+    roomTitle.focus({ preventScroll: true });
   } else {
-    document.title = archiveTitle;
-  }
-
-  if (moveFocus && currentPlace !== previousPlace) {
-    const focusTarget = currentPlace
-      ? roomTitle
-      : placeLinks.get(previousPlace?.id) || mapTitle;
-    window.scrollTo(0, 0);
-    focusTarget.focus({preventScroll: true});
+    const roomToFocus = currentRoom && placeButtons.get(currentRoom);
+    currentRoom = null;
+    document.title = "게임 마을 · 게임 아카이브";
+    if (room.open) room.close();
+    if (!character) showChooser();
+    else if (roomToFocus) roomToFocus.focus({ preventScroll: true });
+    else paint();
   }
 }
 
-window.addEventListener("hashchange", () => renderLocation(true));
-renderLocation();
+function leaveRoom() {
+  window.location.hash = "";
+}
+
+for (const option of characters) {
+  const sprite = new Image();
+  sprite.addEventListener("load", () => paint(), { once: true });
+  spriteImages.set(option.id, sprite);
+  sprite.src = option.sheet;
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "character-choice";
+  button.dataset.character = option.id;
+  const portrait = document.createElement("span");
+  portrait.className = "portrait";
+  portrait.setAttribute("aria-hidden", "true");
+  setPortrait(portrait, option);
+  const label = document.createElement("strong");
+  label.textContent = option.title;
+  button.append(portrait, label);
+  button.addEventListener("click", () => chooseCharacter(option));
+  characterOptions.append(button);
+}
+
+for (const place of places) {
+  const [x, y, width, height] = place.mapArea;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "building";
+  button.dataset.theme = place.theme;
+  button.style.left = x + "%";
+  button.style.top = y + "%";
+  button.style.width = width + "%";
+  button.style.height = height + "%";
+  const label = document.createElement("span");
+  label.className = "building-label";
+  label.textContent = place.title;
+  button.append(label);
+  button.setAttribute("aria-label", place.underConstruction
+    ? place.title + " 건물"
+    : place.title + " " + gameCount(place.games.length));
+  button.addEventListener("click", () => walkTo(place.door, place));
+  placeButtons.set(place, button);
+  placeNav.append(button);
+}
+
+total.textContent = "전체 " + gameCount(places.reduce((sum, place) => sum + place.games.length, 0));
+total.hidden = false;
+updateCharacterButton();
+
+scene.addEventListener("click", event => {
+  const bounds = scene.getBoundingClientRect();
+  const tile = {
+    x: Math.floor((event.clientX - bounds.left) / bounds.width * world.columns),
+    y: Math.floor((event.clientY - bounds.top) / bounds.height * world.rows),
+  };
+  walkTo(tile, doors.get(tileIndex(tile)));
+});
+
+for (const button of document.querySelectorAll("[data-move]")) {
+  const direction = button.dataset.move;
+  button.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    button.setPointerCapture(event.pointerId);
+    holdDirection("pointer-" + event.pointerId, direction);
+  });
+  button.addEventListener("lostpointercapture", event => {
+    heldDirections.delete("pointer-" + event.pointerId);
+  });
+  button.addEventListener("click", event => {
+    if (event.detail !== 0) return;
+    holdDirection("button", direction);
+    heldDirections.delete("button");
+  });
+}
+
+window.addEventListener("keydown", event => {
+  const direction = directionKeys[event.key] || directionKeys[event.key.toLowerCase()];
+  if (!direction || !canMove() || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  if (!event.repeat) holdDirection(event.code, direction);
+});
+window.addEventListener("keyup", event => heldDirections.delete(event.code));
+window.addEventListener("blur", () => heldDirections.clear());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopMovement();
+});
+
+changeCharacter.addEventListener("click", showChooser);
+cancelCharacter.addEventListener("click", () => chooser.close());
+chooser.addEventListener("cancel", event => {
+  if (!character) event.preventDefault();
+});
+document.querySelector("#leave-room").addEventListener("click", leaveRoom);
+room.addEventListener("cancel", event => {
+  event.preventDefault();
+  leaveRoom();
+});
+window.addEventListener("hashchange", syncLocation);
+syncLocation();
