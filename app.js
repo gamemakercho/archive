@@ -6,6 +6,7 @@ const storageKey = "game-village.character";
 const frameSize = 128;
 const spriteSize = 40;
 const stepDuration = 115;
+const activityDuration = 780;
 const walkFrames = [0, 1, 2, 1];
 const directionKeys = {
   ArrowUp: "up", w: "up",
@@ -27,6 +28,10 @@ const interiorTools = document.querySelector("#interior-tools");
 const interiorGames = document.querySelector("#interior-games");
 const actionLink = document.querySelector("#cafeteria-action");
 const actionGame = document.querySelector("#action-game");
+const interactButton = document.querySelector("#cafeteria-interact");
+const interactionLabel = document.querySelector("#interaction-label");
+const findServing = document.querySelector("#find-serving");
+const trayStatus = document.querySelector("#tray-status");
 const areaHint = document.querySelector("#area-hint");
 const floorPlan = document.querySelector("#floor-plan");
 const floorPlanImage = document.querySelector("#floor-plan-image");
@@ -54,12 +59,14 @@ const placesByHash = new Map(places.flatMap(place =>
 const cafeteriaPlace = placesByHash.get("cafeteria");
 const cafeteriaActions = cafeteria.labels.filter(spot => spot.action).map(spot => ({
   ...spot,
-  game: cafeteriaPlace.games.find(game => game.id === spot.action.gameId),
-})).filter(spot => spot.game);
+  game: spot.action.gameId && cafeteriaPlace.games.find(game => game.id === spot.action.gameId),
+})).filter(spot => spot.game || Number.isInteger(spot.action.motionRow));
+const servingSpot = cafeteriaActions.find(spot => spot.action.gameId === "lunch-service");
 const doors = new Map(places.map(place => [tileIndex(place.door), place]));
 const villageExit = { title: "마을" };
 const placeButtons = new Map();
 const spriteImages = new Map();
+const frogActionImage = new Image();
 const heldDirections = new Map();
 const view = { x: 0, y: 0, width: 400, height: 400, scale: 1 };
 let character = readCharacter();
@@ -74,6 +81,9 @@ let destination = null;
 let animation = 0;
 let currentRoom = null;
 let activeAction = null;
+let activityMotion = null;
+let activityMessage = "";
+let hasTray = false;
 
 function readCharacter() {
   try {
@@ -130,7 +140,8 @@ function refreshDestination() {
   for (const [place, button] of placeButtons) {
     button.classList.toggle("is-destination", destination?.place === place);
   }
-  travelStatus.textContent = destination?.place ? destination.place.title + " 이동 중" : travelHint;
+  const status = destination?.place ? destination.place.title + " 이동 중" : activityMessage || travelHint;
+  if (travelStatus.textContent !== status) travelStatus.textContent = status;
 }
 
 function clearDestination() {
@@ -145,7 +156,12 @@ function stopMovement() {
   animation = 0;
   step = null;
   heldDirections.clear();
+  if (activityMotion) {
+    activityMotion = null;
+    activityMessage = "";
+  }
   clearDestination();
+  refreshDestination();
   paint();
 }
 
@@ -217,18 +233,49 @@ function paint(progress = step ? Math.min(1, (performance.now() - step.started) 
     context.fillRect(mark.x - 2, mark.y - 2, 4, 4);
   }
 
-  const sprite = character && spriteImages.get(character.id);
+  const showFrogMotion = activityMotion && character?.id === "frog" &&
+    frogActionImage.complete && frogActionImage.naturalWidth;
+  const sprite = showFrogMotion ? frogActionImage : character && spriteImages.get(character.id);
   if (!sprite?.complete || !sprite.naturalWidth) return;
-  const column = step && progress < 0.88 ? walkFrames[stride % walkFrames.length] : 1;
+  const walkColumn = step && progress < 0.88 ? walkFrames[stride % walkFrames.length] : 1;
+  const column = showFrogMotion ? activityMotion.frame : walkColumn;
+  const row = showFrogMotion ? activityMotion.action.motionRow : directions[facing].spriteRow;
+  const frameWidth = showFrogMotion ? cafeteria.actionSheet.frameWidth : frameSize;
+  const drawWidth = spriteSize * frameWidth / frameSize;
   context.fillStyle = "#24392648";
   context.fillRect(x - 8, y - 1, 16, 4);
   context.fillRect(x - 5, y - 2, 10, 6);
-  context.drawImage(sprite, column * frameSize, directions[facing].spriteRow * frameSize,
-    frameSize, frameSize, x - spriteSize / 2, y - spriteSize + 3, spriteSize, spriteSize);
+  context.drawImage(sprite, column * frameWidth, row * frameSize,
+    frameWidth, frameSize, x - drawWidth / 2, y - spriteSize + 3, drawWidth, spriteSize);
+  if (activityMotion && !showFrogMotion) drawActivityProp(x, y);
+}
+
+function drawActivityProp(x, y) {
+  const { action, frame } = activityMotion;
+  const side = facing === "left" ? -1 : 1;
+  if (typeof action.tray !== "boolean") {
+    const left = x + side * 11 - 3;
+    const top = y - (frame === 1 ? 24 : 17);
+    context.fillStyle = "#2d4658";
+    context.fillRect(left, top, 7, 8);
+    context.fillStyle = "#a9ddf0";
+    context.fillRect(left + 1, top + 1, 5, 6);
+    return;
+  }
+  if (action.tray && frame === 0) return;
+  const reach = !action.tray && frame > 0 ? 17 : 12;
+  const left = x + side * reach - 6;
+  const top = y - (!action.tray && frame === 2 ? 8 : 14);
+  context.fillStyle = "#44494d";
+  context.fillRect(left, top, 13, 7);
+  context.fillStyle = "#dee1e3";
+  context.fillRect(left + 1, top + 1, 3, 5);
+  context.fillRect(left + 5, top + 1, 3, 5);
+  context.fillRect(left + 9, top + 1, 3, 5);
 }
 
 function canMove() {
-  return character && !room.open && !chooser.open && !floorPlan.open;
+  return character && !activityMotion && !room.open && !chooser.open && !floorPlan.open;
 }
 
 function inTileArea(tile, [x, y, width, height]) {
@@ -246,12 +293,53 @@ function refreshAction() {
   const nextAction = availableAction();
   if (nextAction === activeAction) return;
   activeAction = nextAction;
-  actionLink.hidden = !activeAction;
-  if (activeAction) {
+  actionLink.hidden = !activeAction?.game;
+  interactButton.hidden = !activeAction || Boolean(activeAction.game);
+  if (activeAction?.game) {
     actionGame.textContent = activeAction.action.label;
     actionLink.href = activeAction.game.url;
     actionLink.setAttribute("aria-label", "행동, " + activeAction.game.title + " 플레이");
+  } else if (activeAction) {
+    interactionLabel.textContent = activeAction.action.label;
+    interactButton.setAttribute("aria-label", "행동, " + activeAction.action.label);
   }
+}
+
+function playActivity(action) {
+  if (action.tray === hasTray) {
+    activityMessage = hasTray ? "이미 식판을 들고 있어요." : "식판대에서 식판을 먼저 집어요.";
+    refreshDestination();
+    return;
+  }
+  heldDirections.clear();
+  activityMotion = { action, started: performance.now(), frame: 0 };
+  activityMessage = action.during;
+  refreshDestination();
+  paint();
+  animation = requestAnimationFrame(advanceActivity);
+}
+
+function advanceActivity(now) {
+  const { action, started } = activityMotion;
+  const elapsed = now - started;
+  if (elapsed >= activityDuration) {
+    animation = 0;
+    activityMotion = null;
+    if (typeof action.tray === "boolean") {
+      hasTray = action.tray;
+      trayStatus.hidden = !hasTray;
+    }
+    activityMessage = action.done;
+    refreshDestination();
+    paint();
+    return;
+  }
+  const frame = elapsed < 185 ? 0 : elapsed < 525 ? 1 : 2;
+  if (frame !== activityMotion.frame) {
+    activityMotion.frame = frame;
+    paint();
+  }
+  animation = requestAnimationFrame(advanceActivity);
 }
 
 function prepareStep(started) {
@@ -314,10 +402,12 @@ function walkTo(tile, place) {
   const route = findPath(step?.to || position, tile, layout);
   if (!route) return;
   heldDirections.clear();
+  activityMessage = "";
   if (place === cafeteriaPlace && !floorPlanImage.hasAttribute("src")) floorPlanImage.src = cafeteria.image;
   if (!step && route.length === 0) {
     clearDestination();
     facing = place?.facing || facing;
+    refreshDestination();
     paint();
     const door = doorAt(tile);
     if (door) enterPlace(door);
@@ -333,6 +423,10 @@ function walkTo(tile, place) {
 function holdDirection(token, direction) {
   if (!canMove()) return;
   clearDestination();
+  if (activityMessage) {
+    activityMessage = "";
+    refreshDestination();
+  }
   heldDirections.set(token, direction);
   startStep();
 }
@@ -367,6 +461,11 @@ function showArea(nextLayout) {
   if (layout === world) villagePosition = position;
   layout = nextLayout;
   const inside = layout === cafeteriaWorld;
+  if (inside && !frogActionImage.src) frogActionImage.src = cafeteria.actionSheet.image;
+  hasTray = false;
+  trayStatus.hidden = true;
+  activityMessage = "";
+  refreshDestination();
   position = inside ? { ...cafeteriaWorld.spawn } : villagePosition;
   facing = inside ? "up" : "down";
   map.dataset.area = inside ? "cafeteria" : "village";
@@ -376,7 +475,7 @@ function showArea(nextLayout) {
   interiorTools.hidden = !inside;
   total.hidden = inside;
   mapTitle.textContent = inside ? "급식실" : "게임 마을";
-  areaHint.textContent = inside ? "포스터나 배식대를 터치하면 앞으로 걸어가요." : "건물을 누르면 문 앞까지 걸어가요.";
+  areaHint.textContent = inside ? "표지를 누르면 가까이 가요. 도착하면 행동을 눌러요." : "건물을 누르면 문 앞까지 걸어가요.";
   resizeScene();
   mapTitle.focus({ preventScroll: true });
 }
@@ -437,6 +536,7 @@ for (const option of characters) {
   button.addEventListener("click", () => chooseCharacter(option));
   characterOptions.append(button);
 }
+frogActionImage.addEventListener("load", () => paint(), { once: true });
 
 for (const place of places) {
   const [x, y, width, height] = place.mapArea;
@@ -463,11 +563,27 @@ for (const place of places) {
 total.textContent = "전체 " + gameCount(places.reduce((sum, place) => sum + place.games.length, 0));
 total.hidden = false;
 interiorGames.textContent = "급식 " + gameCount(cafeteriaPlace.games.length);
+findServing.hidden = !servingSpot;
+if (servingSpot) findServing.addEventListener("click", () => walkTo(servingSpot.tile, servingSpot));
 for (const spot of cafeteria.labels) {
   if (spot.x !== undefined) {
-    const label = document.createElement("span");
-    label.className = "interior-label";
-    label.textContent = spot.title;
+    const label = document.createElement(spot.marker ? "button" : "span");
+    if (spot.marker) {
+      label.type = "button";
+      label.tabIndex = -1;
+      label.className = "station-marker";
+      label.setAttribute("aria-label", spot.marker + " 표지, 앞으로 이동");
+      const sign = document.createElement("span");
+      sign.className = "station-sign";
+      sign.textContent = spot.marker;
+      if (spot.action.gameId === "lunch-service") sign.classList.add("serving-sign");
+      label.append(sign);
+      label.addEventListener("click", () => walkTo(spot.tile, spot));
+    } else {
+      label.className = "interior-label";
+      label.textContent = spot.title;
+      label.setAttribute("aria-hidden", "true");
+    }
     label.style.left = spot.x + "%";
     label.style.top = spot.y + "%";
     interiorLabels.append(label);
@@ -476,7 +592,9 @@ for (const spot of cafeteria.labels) {
     const shortcut = document.createElement("button");
     shortcut.type = "button";
     shortcut.className = "interior-link";
-    shortcut.textContent = spot.title;
+    const offersServing = spot.action?.gameId === "lunch-service";
+    shortcut.textContent = offersServing ? "배식 게임 · 배식대" : spot.title;
+    if (offersServing) shortcut.classList.add("serving-link");
     shortcut.addEventListener("click", () => {
       floorPlan.close();
       walkTo(spot.tile, spot);
@@ -499,7 +617,11 @@ scene.addEventListener("click", event => {
 });
 
 actionLink.addEventListener("click", event => {
-  if (!availableAction()) event.preventDefault();
+  if (!availableAction()?.game) event.preventDefault();
+});
+interactButton.addEventListener("click", () => {
+  const spot = availableAction();
+  if (spot && !spot.game) playActivity(spot.action);
 });
 
 for (const button of document.querySelectorAll("[data-move]")) {
@@ -522,9 +644,10 @@ for (const button of document.querySelectorAll("[data-move]")) {
 window.addEventListener("keydown", event => {
   if (!canMove() || event.altKey || event.ctrlKey || event.metaKey) return;
   const key = event.key.toLowerCase();
-  if (key === "e" && availableAction()) {
+  const action = key === "e" && availableAction();
+  if (action) {
     event.preventDefault();
-    if (!event.repeat) actionLink.click();
+    if (!event.repeat) (action.game ? actionLink : interactButton).click();
     return;
   }
   const direction = directionKeys[event.key] || directionKeys[key];
