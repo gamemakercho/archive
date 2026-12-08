@@ -123,16 +123,101 @@ a { text-decoration: none; }
   background: #9ee292;
 }
 
-.terrain, #scene, #places {
+.map[data-area="cafeteria"] {
+  aspect-ratio: auto;
+  height: clamp(296px, 51svh, 440px);
+  background: #f3e3c7;
+}
+
+.terrain, #scene, #places, #interior-labels {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
+.map-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .terrain { object-fit: contain; user-select: none; }
 #scene { touch-action: manipulation; }
 #places { pointer-events: none; }
+
+.interior-tools {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 9px;
+}
+
+.interior-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 2px 9px;
+  border: 2px solid var(--line);
+  border-radius: 5px;
+  background: var(--ivory);
+  font-size: clamp(0.72rem, 3.5vw, 0.86rem);
+  font-weight: 800;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.interior-games {
+  margin-left: auto;
+  background: #ffebd7;
+  color: #783c27;
+}
+
+.interior-label {
+  position: absolute;
+  display: block;
+  padding: 3px 5px;
+  border: 1px solid #6d654b;
+  border-radius: 3px;
+  background: #fff5de;
+  color: #3c4836;
+  font-size: clamp(0.58rem, 2.8vw, 0.75rem);
+  font-weight: 850;
+  line-height: 1.15;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.office-opening {
+  position: absolute;
+  top: 75.5%;
+  left: 15.65%;
+  width: 1.28%;
+  height: 8.7%;
+  border-block: 2px solid #94643d;
+  background: #f9e9d1;
+}
+
+.floor-plan {
+  width: min(calc(100% - 24px), 1070px);
+}
+
+.floor-plan-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 11px;
+  border-bottom: 2px solid var(--line);
+  background: #ffebd7;
+}
+
+.floor-plan-header h2 { font-size: clamp(1.08rem, 4.25vw, 1.45rem); }
+.floor-plan-art { position: relative; }
+.floor-plan-art img { display: block; width: 100%; height: auto; }
 
 [data-theme="library"] {
   --panel: #e8dff8;

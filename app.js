@@ -15,10 +15,20 @@ const directionKeys = {
 };
 
 const scene = document.querySelector("#scene");
-const sceneWidth = world.columns * world.tileSize;
-const sceneHeight = world.rows * world.tileSize;
 const context = scene.getContext("2d");
 
+const map = document.querySelector("#map");
+const mapTitle = document.querySelector("#map-title");
+const terrain = document.querySelector("#terrain");
+const terrainLayer = document.querySelector("#terrain-layer");
+const labelLayer = document.querySelector("#label-layer");
+const interiorLabels = document.querySelector("#interior-labels");
+const officeOpening = document.querySelector("#office-opening");
+const interiorTools = document.querySelector("#interior-tools");
+const interiorGames = document.querySelector("#interior-games");
+const areaHint = document.querySelector("#area-hint");
+const floorPlan = document.querySelector("#floor-plan");
+const floorPlanImage = document.querySelector("#floor-plan-image");
 const placeNav = document.querySelector("#places");
 const total = document.querySelector("#total");
 const chooser = document.querySelector("#chooser");
@@ -29,6 +39,7 @@ const currentPortrait = document.querySelector("#current-portrait");
 const room = document.querySelector("#room");
 const roomTitle = document.querySelector("#room-title");
 const roomCount = document.querySelector("#room-count");
+const roomBackLabel = document.querySelector("#room-back-label");
 const gameList = document.querySelector("#game-list");
 const gameTemplate = document.querySelector("#game-template");
 const emptyMessage = document.querySelector("#empty");
@@ -38,11 +49,16 @@ const travelHint = travelStatus.textContent;
 const placesByHash = new Map(places.flatMap(place =>
   [place.id, ...(place.aliases || [])].map(hash => [hash, place])
 ));
+const cafeteriaPlace = placesByHash.get("cafeteria");
 const doors = new Map(places.map(place => [tileIndex(place.door), place]));
+const villageExit = { title: "마을" };
 const placeButtons = new Map();
 const spriteImages = new Map();
 const heldDirections = new Map();
+const view = { x: 0, y: 0, width: 400, height: 400, scale: 1 };
 let character = readCharacter();
+let layout = world;
+let villagePosition = { ...world.spawn };
 let position = { ...world.spawn };
 let facing = "down";
 let stride = -1;
@@ -126,25 +142,62 @@ function stopMovement() {
 }
 
 function pixelCenter(tile) {
-  return { x: (tile.x + 0.5) * world.tileSize, y: (tile.y + 0.5) * world.tileSize };
+  return { x: (tile.x + 0.5) * layout.tileSize, y: (tile.y + 0.5) * layout.tileSize };
 }
 
 function resizeScene() {
   const bounds = scene.getBoundingClientRect();
   const density = window.devicePixelRatio || 1;
-  const width = Math.max(1, Math.round(bounds.width * density));
-  const height = Math.max(1, Math.round(bounds.height * density));
+  view.width = Math.max(1, bounds.width);
+  view.height = Math.max(1, bounds.height);
+  const mapWidth = layout.columns * layout.tileSize;
+  const mapHeight = layout.rows * layout.tileSize;
+  view.scale = layout === world
+    ? view.width / mapWidth
+    : Math.max(0.86, Math.min(1.25, view.width / 400));
+  for (const layer of [terrainLayer, labelLayer]) {
+    layer.style.width = mapWidth * view.scale + "px";
+    layer.style.height = mapHeight * view.scale + "px";
+  }
+
+  const width = Math.round(view.width * density);
+  const height = Math.round(view.height * density);
   if (scene.width !== width) scene.width = width;
   if (scene.height !== height) scene.height = height;
 
-  context.setTransform(width / sceneWidth, 0, 0, height / sceneHeight, 0, 0);
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
   paint();
 }
 
+function trackCharacter(x, y) {
+  if (layout === world) {
+    view.x = 0;
+    view.y = 0;
+  } else {
+    const visibleWidth = view.width / view.scale;
+    const visibleHeight = view.height / view.scale;
+    const mapWidth = layout.columns * layout.tileSize;
+    const mapHeight = layout.rows * layout.tileSize;
+    view.x = Math.max(0, Math.min(x - visibleWidth / 2, mapWidth - visibleWidth));
+    view.y = Math.max(0, Math.min(y - visibleHeight * 0.56, mapHeight - visibleHeight));
+  }
+  const transform = "translate(" + -view.x * view.scale + "px," + -view.y * view.scale + "px)";
+  terrainLayer.style.transform = transform;
+  labelLayer.style.transform = transform;
+}
+
 function paint(progress = step ? Math.min(1, (performance.now() - step.started) / stepDuration) : 0) {
-  context.clearRect(0, 0, sceneWidth, sceneHeight);
+  const from = pixelCenter(position);
+  const to = step ? pixelCenter(step.to) : from;
+  const x = from.x + (to.x - from.x) * progress;
+  const y = from.y + (to.y - from.y) * progress;
+  trackCharacter(x, y);
+  const scaleX = view.scale * scene.width / view.width;
+  const scaleY = view.scale * scene.height / view.height;
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, scene.width, scene.height);
+  context.setTransform(scaleX, 0, 0, scaleY, -view.x * scaleX, -view.y * scaleY);
   if (destination) {
     const mark = pixelCenter(destination.tile);
     context.fillStyle = "#ffffcf";
@@ -157,10 +210,6 @@ function paint(progress = step ? Math.min(1, (performance.now() - step.started) 
 
   const sprite = character && spriteImages.get(character.id);
   if (!sprite?.complete || !sprite.naturalWidth) return;
-  const from = pixelCenter(position);
-  const to = step ? pixelCenter(step.to) : from;
-  const x = from.x + (to.x - from.x) * progress;
-  const y = from.y + (to.y - from.y) * progress;
   const column = step && progress < 0.88 ? walkFrames[stride % walkFrames.length] : 1;
   context.fillStyle = "#24392648";
   context.fillRect(x - 8, y - 1, 16, 4);
@@ -170,7 +219,7 @@ function paint(progress = step ? Math.min(1, (performance.now() - step.started) 
 }
 
 function canMove() {
-  return character && !room.open && !chooser.open;
+  return character && !room.open && !chooser.open && !floorPlan.open;
 }
 
 function prepareStep(started) {
@@ -179,7 +228,7 @@ function prepareStep(started) {
   if (!direction) return;
   facing = direction;
   const next = adjacentTile(position, direction);
-  if (!isWalkable(next)) return;
+  if (!isWalkable(next, layout)) return;
   stride += 1;
   step = { to: next, started };
 }
@@ -199,7 +248,7 @@ function advanceStep(now) {
     position = step.to;
     step = null;
     const atDestination = destination && sameTile(position, destination.tile);
-    const place = doors.get(tileIndex(position));
+    const place = doorAt(position);
     if (atDestination) clearDestination();
     if (place && (!destination || atDestination)) {
       enterPlace(place);
@@ -216,12 +265,18 @@ function enterPlace(place) {
   stopMovement();
   facing = "up";
   paint();
-  window.location.hash = place.id;
+  if (place === villageExit) window.location.hash = "";
+  else window.location.hash = place === cafeteriaPlace ? cafeteria.hash : place.id;
+}
+
+function doorAt(tile) {
+  if (layout === world) return doors.get(tileIndex(tile));
+  return cafeteria.exits.some(exit => sameTile(exit, tile)) ? villageExit : undefined;
 }
 
 function walkTo(tile, place) {
   if (!canMove()) return;
-  const route = findPath(step?.to || position, tile);
+  const route = findPath(step?.to || position, tile, layout);
   if (!route) return;
   heldDirections.clear();
   if (!step && route.length === 0) {
@@ -267,8 +322,33 @@ function createGameItem(game, index) {
   return item;
 }
 
+function showArea(nextLayout) {
+  if (layout === nextLayout) return;
+  stopMovement();
+  if (floorPlan.open) floorPlan.close();
+  if (layout === world) villagePosition = position;
+  layout = nextLayout;
+  const inside = layout === cafeteriaWorld;
+  position = inside ? { ...cafeteriaWorld.spawn } : villagePosition;
+  facing = inside ? "up" : "down";
+  map.dataset.area = inside ? "cafeteria" : "village";
+  terrain.src = inside ? cafeteria.image : "assets/village-map.webp";
+  placeNav.hidden = inside;
+  interiorLabels.hidden = !inside;
+  officeOpening.hidden = !inside;
+  interiorTools.hidden = !inside;
+  total.hidden = inside;
+  mapTitle.textContent = inside ? "급식실" : "게임 마을";
+  areaHint.textContent = inside ? "출입문을 지나면 마을로 돌아가요." : "건물을 누르면 문 앞까지 걸어가요.";
+  resizeScene();
+  mapTitle.focus({ preventScroll: true });
+}
+
 function syncLocation() {
-  const place = placesByHash.get(window.location.hash.slice(1));
+  const hash = window.location.hash.slice(1);
+  const inside = hash === cafeteria.hash || hash === cafeteria.gamesHash;
+  showArea(inside ? cafeteriaWorld : world);
+  const place = hash === cafeteria.gamesHash ? cafeteriaPlace : placesByHash.get(hash);
   if (place) {
     stopMovement();
     if (chooser.open) chooser.close();
@@ -277,6 +357,7 @@ function syncLocation() {
     room.dataset.theme = place.theme;
     roomTitle.textContent = place.title;
     roomCount.textContent = place.underConstruction ? "다음 공간 준비 중" : gameCount(place.games.length);
+    roomBackLabel.textContent = inside ? "급식실로" : "마을로";
     gameList.replaceChildren(...place.games.map(createGameItem));
     gameList.hidden = place.games.length === 0;
     emptyMessage.hidden = place.underConstruction || place.games.length > 0;
@@ -284,9 +365,9 @@ function syncLocation() {
     room.querySelector(".room-content").scrollTop = 0;
     roomTitle.focus({ preventScroll: true });
   } else {
-    const roomToFocus = currentRoom && placeButtons.get(currentRoom);
+    const roomToFocus = currentRoom && (inside ? interiorGames : placeButtons.get(currentRoom));
     currentRoom = null;
-    document.title = "게임 마을 · 게임 아카이브";
+    document.title = inside ? "급식실 · 게임 마을" : "게임 마을 · 게임 아카이브";
     if (room.open) room.close();
     if (!character) showChooser();
     else if (roomToFocus) roomToFocus.focus({ preventScroll: true });
@@ -295,7 +376,7 @@ function syncLocation() {
 }
 
 function leaveRoom() {
-  window.location.hash = "";
+  window.location.hash = layout === cafeteriaWorld ? cafeteria.hash : "";
 }
 
 for (const option of characters) {
@@ -343,15 +424,24 @@ for (const place of places) {
 
 total.textContent = "전체 " + gameCount(places.reduce((sum, place) => sum + place.games.length, 0));
 total.hidden = false;
+interiorGames.textContent = "급식 " + gameCount(cafeteriaPlace.games.length);
+for (const spot of cafeteria.labels) {
+  const label = document.createElement("span");
+  label.className = "interior-label";
+  label.textContent = spot.title;
+  label.style.left = spot.x + "%";
+  label.style.top = spot.y + "%";
+  interiorLabels.append(label);
+}
 updateCharacterButton();
 
 scene.addEventListener("click", event => {
   const bounds = scene.getBoundingClientRect();
   const tile = {
-    x: Math.floor((event.clientX - bounds.left) / bounds.width * world.columns),
-    y: Math.floor((event.clientY - bounds.top) / bounds.height * world.rows),
+    x: Math.floor((view.x + (event.clientX - bounds.left) / view.scale) / layout.tileSize),
+    y: Math.floor((view.y + (event.clientY - bounds.top) / view.scale) / layout.tileSize),
   };
-  walkTo(tile, doors.get(tileIndex(tile)));
+  if (isWalkable(tile, layout)) walkTo(tile, doorAt(tile));
 });
 
 for (const button of document.querySelectorAll("[data-move]")) {
@@ -384,6 +474,11 @@ document.addEventListener("visibilitychange", () => {
 });
 
 changeCharacter.addEventListener("click", showChooser);
+document.querySelector("#show-floor-plan").addEventListener("click", () => {
+  stopMovement();
+  if (!floorPlanImage.hasAttribute("src")) floorPlanImage.src = cafeteria.image;
+  floorPlan.showModal();
+});
 cancelCharacter.addEventListener("click", () => chooser.close());
 chooser.addEventListener("cancel", event => {
   if (!character) event.preventDefault();
