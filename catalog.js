@@ -86,6 +86,12 @@ const places = [
     mapArea: [34, 6, 32, 27],
     games: [
       {
+        id: "food-detectives",
+        title: "세계 음식문화 수사대",
+        url: "./food-detectives/",
+        description: "음식 그림을 보고 세계를 비행해 사라진 맛 지도를 찾아요.",
+      },
+      {
         title: "사라진 비법 요리책",
         url: "https://gamemakercho.github.io/lunchroom/mihyang-detective/",
         description: "한식박물관의 사진과 용의자 진술을 대조해 사라진 요리책을 찾아요.",
