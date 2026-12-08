@@ -1,5 +1,5 @@
 const characters = [
-  { id: "frog", title: "밈청이", sheet: "assets/frog-walk.png?v=4" },
+  { id: "frog", title: "밈청이", sheet: "assets/frog-walk.png?v=5" },
   { id: "yam", title: "까누", sheet: "assets/yam-walk.png?v=3" },
 ];
 const storageKey = "game-village.character";
