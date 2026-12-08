@@ -29,6 +29,7 @@ const interiorGames = document.querySelector("#interior-games");
 const areaHint = document.querySelector("#area-hint");
 const floorPlan = document.querySelector("#floor-plan");
 const floorPlanImage = document.querySelector("#floor-plan-image");
+const floorShortcuts = document.querySelector("#floor-shortcuts");
 const placeNav = document.querySelector("#places");
 const total = document.querySelector("#total");
 const chooser = document.querySelector("#chooser");
@@ -122,7 +123,7 @@ function refreshDestination() {
   for (const [place, button] of placeButtons) {
     button.classList.toggle("is-destination", destination?.place === place);
   }
-  travelStatus.textContent = destination?.place ? destination.place.title + " 문으로 이동 중" : travelHint;
+  travelStatus.textContent = destination?.place ? destination.place.title + " 이동 중" : travelHint;
 }
 
 function clearDestination() {
@@ -279,10 +280,12 @@ function walkTo(tile, place) {
   const route = findPath(step?.to || position, tile, layout);
   if (!route) return;
   heldDirections.clear();
+  if (place === cafeteriaPlace && !floorPlanImage.hasAttribute("src")) floorPlanImage.src = cafeteria.image;
   if (!step && route.length === 0) {
     clearDestination();
     paint();
-    if (place) enterPlace(place);
+    const door = doorAt(tile);
+    if (door) enterPlace(door);
     return;
   }
   destination = { tile, place };
@@ -432,6 +435,17 @@ for (const spot of cafeteria.labels) {
   label.style.left = spot.x + "%";
   label.style.top = spot.y + "%";
   interiorLabels.append(label);
+  if (spot.tile) {
+    const shortcut = document.createElement("button");
+    shortcut.type = "button";
+    shortcut.className = "interior-link";
+    shortcut.textContent = spot.title;
+    shortcut.addEventListener("click", () => {
+      floorPlan.close();
+      walkTo(spot.tile, spot);
+    });
+    floorShortcuts.append(shortcut);
+  }
 }
 updateCharacterButton();
 

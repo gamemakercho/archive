@@ -7,11 +7,11 @@
   <meta name="description" content="캐릭터를 골라 마을을 걸어 다니며 도서관, 급식실, 학교의 게임을 찾아보세요.">
   <title>게임 마을 · 게임 아카이브</title>
   <link rel="icon" href="assets/icon.png" type="image/png">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
   <script src="catalog.js?v=2" defer></script>
   <script src="world.js?v=4" defer></script>
-  <script src="cafeteria.js?v=4" defer></script>
-  <script src="app.js?v=4" defer></script>
+  <script src="cafeteria.js?v=5" defer></script>
+  <script src="app.js?v=5" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -77,6 +77,7 @@
       <img id="floor-plan-image" alt="왼쪽의 조리공간과 직원실, 가운데 배식대, 오른쪽의 세 줄 식탁과 퇴식구가 보이는 급식실 지도" width="1800" height="600">
       <span class="office-opening" aria-hidden="true"></span>
     </div>
+    <nav class="floor-shortcuts" id="floor-shortcuts" aria-label="급식실 길 찾기"></nav>
   </dialog>
 
   <dialog id="room" class="window room" aria-labelledby="room-title">
