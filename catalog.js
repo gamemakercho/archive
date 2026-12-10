@@ -75,6 +75,12 @@ const places = [
         url: "https://gamemakercho.github.io/potato-lunch/",
         description: "감자 한 알과 함께 밭에서 급식실까지 달려요.",
       },
+      {
+        id: "frogjump",
+        title: "밈청이의 거미줄 스윙",
+        url: "./frogjump/",
+        description: "고리에 거미줄을 걸어 급식실에서 옥상까지 올라가고, 마지막 점프 거리를 기록해요.",
+      },
     ],
   },
   {
